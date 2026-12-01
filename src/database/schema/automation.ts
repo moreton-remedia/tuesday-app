@@ -11,6 +11,12 @@ export type AutomationTrigger = {
   linkedColId?: string;
   linkedValue?: string;
   linkedOp?: 'eq' | 'contains';
+  /**
+   * 'is' → state-based: fires whenever the condition is currently met (on page load and any field save).
+   * 'changes-to' → edge-triggered: only fires when the trigger column's value changes to match.
+   * undefined → legacy default: status/dropdown → 'changes-to', text-contains → 'changes-to'.
+   */
+  mode?: 'is' | 'changes-to';
   /** Additional conditions beyond the primary trigger.
    *  `connector` says how this condition joins the previous one:
    *  'and' → same group (both must match), 'or' → new group (either group matches).

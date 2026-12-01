@@ -485,23 +485,28 @@ async function runTaskAutomations(
     // save (notes, a different column, etc.) re-fires the automation even though the
     // trigger column was already in the matching state.
     if (prevFields !== undefined) {
-      const { type, colId } = auto.trigger;
-      if (
-        type === 'status-changes-to' ||
-        type === 'dropdown-changes-to' ||
-        type === 'text-contains'
-      ) {
-        if ((prevFields[colId] ?? '') === (fields[colId] ?? '')) {
-          // For text-contains: also allow evaluation when an OR extra condition's
-          // column changed (e.g. a link column was just set or swapped).
-          if (type === 'text-contains') {
-            const anyOrColChanged = (auto.trigger.extraConditions ?? [])
-              .filter(c => c.connector === 'or')
-              .some(c => (prevFields[c.colId] ?? '') !== (fields[c.colId] ?? ''));
-            if (!anyOrColChanged) continue;
-          } else {
-            continue;
-          }
+      const { type, colId, mode } = auto.trigger;
+      // Determine whether this trigger is edge-triggered:
+      //   explicit mode='changes-to' → always edge-trigger
+      //   explicit mode='is' → state-based (always evaluate; no skip)
+      //   undefined → legacy defaults (status/dropdown/text-contains → edge-trigger)
+      const isEdgeTriggered =
+        mode === 'changes-to' ||
+        (mode === undefined && (
+          type === 'status-changes-to' ||
+          type === 'dropdown-changes-to' ||
+          type === 'text-contains'
+        ));
+      if (isEdgeTriggered && (prevFields[colId] ?? '') === (fields[colId] ?? '')) {
+        // For text-contains: also allow when an OR link extra condition's column changed
+        // (e.g. a link column was just set or swapped, changing which linked data is visible).
+        if (type === 'text-contains') {
+          const anyOrColChanged = (auto.trigger.extraConditions ?? [])
+            .filter(c => c.connector === 'or')
+            .some(c => (prevFields[c.colId] ?? '') !== (fields[c.colId] ?? ''));
+          if (!anyOrColChanged) continue;
+        } else {
+          continue;
         }
       }
     }
@@ -628,7 +633,8 @@ async function runBoardAutomations(boardId: string) {
         // sensitive, so a page-load catch-up for all action types is correct.
         if (
           auto.trigger.type !== 'link-changes' &&
-          auto.trigger.type !== 'date-is'
+          auto.trigger.type !== 'date-is' &&
+          auto.trigger.mode !== 'is'
         ) continue;
         await executeAction(action, task.id, task.groupId, boardId, fields);
         fired = true;

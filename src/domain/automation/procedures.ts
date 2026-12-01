@@ -14,6 +14,7 @@ const triggerSchema = z.object({
   linkedColId: z.string().optional(),
   linkedValue: z.string().optional(),
   linkedOp: z.enum(['eq', 'contains']).optional(),
+  mode: z.enum(['is', 'changes-to']).optional(),
   extraConditions: z.array(z.object({
     colId: z.string(),
     value: z.string(),

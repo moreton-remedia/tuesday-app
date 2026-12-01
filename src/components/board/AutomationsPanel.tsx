@@ -450,7 +450,9 @@ function AutomationCard({
                 </>
               ) : (
                 <>
-                  {auto.trigger.type === 'text-contains' ? ' contains ' : ' changes to '}
+                  {auto.trigger.type === 'text-contains'
+                    ? (auto.trigger.mode === 'changes-to' ? ' changes to ' : ' contains ')
+                    : (auto.trigger.mode === 'is' ? ' is ' : ' changes to ')}
                   <span className="text-app-ac font-medium">{auto.trigger.value}</span>
                 </>
               )}
@@ -547,6 +549,8 @@ type ConditionDraft = {
   linkedColId?: string;
   linkedValue?: string;
   linkedOp?: 'eq' | 'contains';
+  /** Trigger mode: 'is' = state-based, 'changes-to' = edge-triggered. */
+  mode?: 'is' | 'changes-to';
 };
 type ActionDraft = {
   type: AutomationAction['type'];
@@ -583,6 +587,7 @@ function AutomationEditor({
       {
         colId: initial.trigger.colId,
         value: initial.trigger.value,
+        mode: initial.trigger.mode,
         linkedColId: initial.trigger.linkedColId,
         linkedValue: initial.trigger.linkedValue,
         linkedOp: initial.trigger.linkedOp,
@@ -707,6 +712,7 @@ function AutomationEditor({
         type: triggerType,
         colId: primary!.colId,
         value: primaryCol?.type === 'link' ? '' : (primary!.value ?? ''),
+        ...(primary!.mode ? { mode: primary!.mode } : {}),
         ...(autoName ? { automationName: autoName } : {}),
         ...(primaryCol?.type === 'link' ? {
           linkedColId: primary!.linkedColId,
@@ -1068,7 +1074,17 @@ function ConditionRow({ cond, idx, scope = 'all', showScope = false, onScopeChan
         {/* ── Non-link columns ── */}
         {!isLink && (
           <>
-            {isDate ? ' is ' : isText ? ' contains ' : ' changes to '}
+            {isDate ? ' is ' : (
+              <Token
+                value={cond.mode ?? (isText ? 'is' : 'changes-to')}
+                onChange={v => onChange({ mode: v as 'is' | 'changes-to' })}
+                options={
+                  isText
+                    ? [{ key: 'is', label: 'contains' }, { key: 'changes-to', label: 'changes to' }]
+                    : [{ key: 'changes-to', label: 'changes to' }, { key: 'is', label: 'is' }]
+                }
+              />
+            )}
             {isDate ? (
               <Token
                 value={cond.value}
