@@ -174,125 +174,401 @@ function DropdownCell({
   );
 }
 
-// ── TimeInput ─────────────────────────────────────────────────────────────────
+// ── Date picker helpers ───────────────────────────────────────────────────────
 
-const QUARTER_HOURS = Array.from({ length: 96 }, (_, i) => {
-  const h = String(Math.floor(i / 4)).padStart(2, '0');
-  const m = String((i % 4) * 15).padStart(2, '0');
-  return `${h}:${m}`;
-});
+function todayISO() { return new Date().toISOString().slice(0, 10); }
+function offsetISO(days: number) {
+  const d = new Date(); d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
 
-function TimeInput({ value, onChange, onKeyDown }: {
-  value: string;
-  onChange: (v: string) => void;
-  onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const listRef = useRef<HTMLDivElement>(null);
+function parseTypedDate(text: string): string | null {
+  const t = text.trim().toLowerCase();
+  if (!t) return null;
+  if (/^@?today$/.test(t) || t === '@tod') return todayISO();
+  if (/^@?yesterday$/.test(t) || t === '@yes' || t === '@yest') return offsetISO(-1);
+  if (/^@?tomorrow$/.test(t) || t === '@tom') return offsetISO(1);
 
-  // Scroll the selected option into view when the dropdown opens
-  useEffect(() => {
-    if (!open || !listRef.current) return;
-    const active = listRef.current.querySelector('[data-active="true"]') as HTMLElement | null;
-    active?.scrollIntoView({ block: 'nearest' });
-  }, [open]);
+  // ISO: YYYY-MM-DD
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text.trim())) {
+    const d = new Date(text.trim() + 'T12:00:00');
+    return isNaN(d.getTime()) ? null : text.trim();
+  }
 
-  return (
-    <div className="relative flex-shrink-0 w-20">
-      <input
-        type="text"
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        onKeyDown={onKeyDown}
-        placeholder="--:--"
-        className="bg-app-s2 text-xs text-app-t1 border border-app-ln rounded px-1 py-0.5 outline-none w-full"
-      />
-      {open && (
-        <div
-          ref={listRef}
-          className="absolute top-full left-0 z-50 mt-0.5 min-w-full bg-app-s1 border border-app-ln rounded shadow-lg max-h-40 overflow-y-auto"
-        >
-          {QUARTER_HOURS.map(t => (
-            <button
-              key={t}
-              tabIndex={-1}
-              data-active={t === value}
-              onMouseDown={e => { e.preventDefault(); onChange(t); setOpen(false); }}
-              className={`w-full text-left px-2 py-0.5 text-xs transition-colors hover:bg-app-s2 ${t === value ? 'text-app-ac font-medium' : 'text-app-t2'}`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+  // MM/DD, MM-DD, MM/DD/YY, MM/DD/YYYY
+  const slashMatch = text.trim().match(/^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?$/);
+  if (slashMatch) {
+    const mo = parseInt(slashMatch[1]!) - 1;
+    const dy = parseInt(slashMatch[2]!);
+    const rawY = slashMatch[3];
+    const yr = rawY ? (rawY.length === 2 ? 2000 + parseInt(rawY) : parseInt(rawY)) : new Date().getFullYear();
+    const d = new Date(yr, mo, dy);
+    return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+  }
+
+  // "Dec 25", "25 December", "December 25 2024", etc.
+  const MONTHS: Record<string, number> = {
+    jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+    jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+    january: 0, february: 1, march: 2, april: 3, june: 5,
+    july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
+  };
+  const parts = t.split(/[\s,]+/).filter(Boolean);
+  let mo: number | null = null, dy: number | null = null, yr = new Date().getFullYear();
+  for (const p of parts) {
+    if (MONTHS[p] !== undefined) mo = MONTHS[p]!;
+    else if (/^\d{4}$/.test(p)) yr = parseInt(p);
+    else if (/^\d{1,2}$/.test(p)) { const n = parseInt(p); if (n >= 1 && n <= 31) dy = n; }
+  }
+  if (mo !== null && dy !== null) {
+    const d = new Date(yr, mo, dy);
+    return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+  }
+  return null;
+}
+
+function isoToDisplay(iso: string): string {
+  if (!iso) return '';
+  const d = new Date(iso.includes('T') ? iso : iso + 'T12:00:00');
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 // ── DateCell ──────────────────────────────────────────────────────────────────
 
 function DateCell({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [editing, setEditing] = useState(false);
-  // Controlled editing state so both inputs stay in sync
-  const [editDate, setEditDate] = useState('');
-  const [editTime, setEditTime] = useState('');
-
-  function openEdit() {
-    setEditDate(value.includes('T') ? value.slice(0, 10) : value);
-    setEditTime(value.includes('T') ? value.slice(11, 16) : '');
-    setEditing(true);
-  }
-
-  function commitEdit() {
-    setEditing(false);
-    const combined = editDate && editTime ? `${editDate}T${editTime}` : editDate;
-    if (combined !== value) onChange(combined);
-  }
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
   function formatDisplay(iso: string) {
     if (!iso) return null;
-    const d = new Date(iso);
+    const d = new Date(iso.includes('T') ? iso : iso + 'T12:00:00');
     if (isNaN(d.getTime())) return iso;
     const dateStr = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-    // Show time only when it was explicitly set (value contains 'T')
     if (iso.includes('T') && iso.slice(11, 16)) {
-      const timeStr = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-      return `${dateStr} · ${timeStr}`;
+      return `${dateStr} · ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
     }
     return dateStr;
   }
 
-  if (editing) {
-    return (
+  return (
+    <>
       <div
-        className="flex items-center gap-1 px-1 py-0.5"
-        onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) commitEdit(); }}
+        ref={triggerRef}
+        onClick={() => setAnchorRect(triggerRef.current?.getBoundingClientRect() ?? null)}
+        className="px-2 py-1.5 text-xs cursor-pointer hover:bg-app-s3/50 rounded min-h-[30px] flex items-center text-app-t2"
       >
-        <input
-          type="date"
-          value={editDate}
-          onChange={e => setEditDate(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Escape') setEditing(false); if (e.key === 'Enter') commitEdit(); }}
-          autoFocus
-          className="bg-app-s2 text-xs text-app-t1 border border-app-ln rounded px-1 py-0.5 outline-none flex-1 min-w-0"
-        />
-        <TimeInput
-          value={editTime}
-          onChange={setEditTime}
-          onKeyDown={e => { if (e.key === 'Escape') setEditing(false); if (e.key === 'Enter') commitEdit(); }}
-        />
+        {formatDisplay(value) ?? <span className="text-app-t3/40">—</span>}
       </div>
-    );
+      {anchorRect && (
+        <DatePickerPopup
+          anchorRect={anchorRect}
+          value={value}
+          onChange={onChange}
+          onClose={() => setAnchorRect(null)}
+        />
+      )}
+    </>
+  );
+}
+
+function DatePickerPopup({ anchorRect, value, onChange, onClose }: {
+  anchorRect: DOMRect;
+  value: string;
+  onChange: (v: string) => void;
+  onClose: () => void;
+}) {
+  const initDate = value.includes('T') ? value.slice(0, 10) : value;
+  const initTime = value.includes('T') ? value.slice(11, 16) : '';
+
+  const [selDate, setSelDate] = useState(initDate);
+  const [hasTime, setHasTime] = useState(!!initTime);
+  const [calMonth, setCalMonth] = useState(() =>
+    initDate ? new Date(initDate + 'T12:00:00') : new Date(),
+  );
+  const [hour24, setHour24] = useState(() => initTime ? parseInt(initTime.slice(0, 2)) : 9);
+  const [minute, setMinute] = useState(() => initTime ? Math.round(parseInt(initTime.slice(3, 5)) / 5) * 5 : 0);
+  const [ampm, setAmpm] = useState<'AM' | 'PM'>(() => (initTime ? parseInt(initTime.slice(0, 2)) : 9) >= 12 ? 'PM' : 'AM');
+  const [clockMode, setClockMode] = useState<'hour' | 'minute'>('hour');
+  const [text, setText] = useState(() => isoToDisplay(initDate));
+
+  function buildValue(date: string, withTime: boolean, h24: number, min: number): string {
+    if (!date) return '';
+    if (!withTime) return date;
+    return `${date}T${String(h24).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
   }
 
+  function selectDate(iso: string) {
+    setSelDate(iso);
+    setCalMonth(new Date(iso + 'T12:00:00'));
+    setText(isoToDisplay(iso));
+    onChange(buildValue(iso, hasTime, hour24, minute));
+  }
+
+  function handleTextChange(t: string) {
+    setText(t);
+    const tl = t.trim().toLowerCase();
+    if (tl === '@today' || tl === '@tod' || tl === 'today') { selectDate(todayISO()); return; }
+    if (tl === '@yesterday' || tl === '@yest' || tl === '@yes' || tl === 'yesterday') { selectDate(offsetISO(-1)); return; }
+    if (tl === '@tomorrow' || tl === '@tom' || tl === 'tomorrow') { selectDate(offsetISO(1)); return; }
+    const parsed = parseTypedDate(t);
+    if (parsed) selectDate(parsed);
+  }
+
+  function handleHourSelect(h24: number) {
+    setHour24(h24);
+    setAmpm(h24 >= 12 ? 'PM' : 'AM');
+    setClockMode('minute');
+    onChange(buildValue(selDate, hasTime, h24, minute));
+  }
+
+  function handleMinuteSelect(m: number) {
+    setMinute(m);
+    onChange(buildValue(selDate, hasTime, hour24, m));
+  }
+
+  function handleAmpmChange(ap: 'AM' | 'PM') {
+    setAmpm(ap);
+    const h12 = hour24 % 12;
+    const newH = ap === 'PM' ? (h12 === 0 ? 12 : h12 + 12) : (h12 === 0 ? 0 : h12);
+    setHour24(newH);
+    onChange(buildValue(selDate, hasTime, newH, minute));
+  }
+
+  function toggleTime() {
+    const next = !hasTime;
+    setHasTime(next);
+    if (next) setClockMode('hour');
+    onChange(buildValue(selDate, next, hour24, minute));
+  }
+
+  const popupWidth = hasTime ? 416 : 236;
+  const left = Math.min(anchorRect.left, window.innerWidth - popupWidth - 8);
+  const top = Math.min(anchorRect.bottom + 4, window.innerHeight - 460);
+
+  return createPortal(
+    <>
+      <div className="fixed inset-0 z-[100]" onMouseDown={onClose} />
+      <div
+        className="fixed z-[101] bg-app-s2 border border-app-ln rounded-xl shadow-xl overflow-hidden"
+        style={{ top, left, width: popupWidth }}
+        onMouseDown={e => e.stopPropagation()}
+      >
+        {/* Text input */}
+        <div className="p-2 pb-1">
+          <input
+            type="text"
+            value={text}
+            onChange={e => handleTextChange(e.target.value)}
+            onBlur={() => setText(isoToDisplay(selDate))}
+            onKeyDown={e => { if (e.key === 'Escape' || e.key === 'Enter') onClose(); }}
+            placeholder="@today · @tomorrow · Dec 25 · 12/25…"
+            className="w-full bg-app-s1 border border-app-ln rounded-lg px-2.5 py-1.5 text-xs text-app-t1 outline-none focus:border-app-ac transition-colors placeholder-app-t3/40"
+            autoFocus
+          />
+        </div>
+
+        {/* Calendar + Clock */}
+        <div className="flex">
+          <DateMiniCalendar
+            selectedDate={selDate}
+            onSelect={selectDate}
+            month={calMonth}
+            onMonthChange={setCalMonth}
+          />
+          {hasTime && (
+            <div className="border-l border-app-ln">
+              <DateClockWheel
+                hour24={hour24}
+                minute={minute}
+                ampm={ampm}
+                mode={clockMode}
+                onHourSelect={handleHourSelect}
+                onMinuteSelect={handleMinuteSelect}
+                onAmpmChange={handleAmpmChange}
+                onModeChange={setClockMode}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="border-t border-app-ln px-2.5 py-1.5 flex items-center justify-between">
+          <button
+            onMouseDown={e => { e.preventDefault(); toggleTime(); }}
+            className="text-xs text-app-t3 hover:text-app-ac transition-colors"
+          >
+            {hasTime ? '⏱ Remove time' : '⏱ Add time'}
+          </button>
+          <div className="flex gap-1.5">
+            <button
+              onMouseDown={e => { e.preventDefault(); onChange(''); onClose(); }}
+              className="px-2 py-1 text-xs text-app-t3 hover:text-app-dg transition-colors rounded"
+            >
+              Clear
+            </button>
+            <button
+              onMouseDown={e => { e.preventDefault(); onClose(); }}
+              className="px-2.5 py-1 text-xs text-app-ac-tx bg-app-ac hover:bg-app-ac/90 rounded-lg transition-colors"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    </>,
+    document.body,
+  );
+}
+
+function DateMiniCalendar({ selectedDate, onSelect, month, onMonthChange }: {
+  selectedDate: string;
+  onSelect: (iso: string) => void;
+  month: Date;
+  onMonthChange: (d: Date) => void;
+}) {
+  const today = todayISO();
+  const year = month.getFullYear();
+  const mo = month.getMonth();
+  const firstDow = new Date(year, mo, 1).getDay();
+  const daysInMo = new Date(year, mo + 1, 0).getDate();
+  const daysInPrev = new Date(year, mo, 0).getDate();
+
+  const cells: { iso: string; day: number; outside?: boolean }[] = [];
+  for (let i = firstDow - 1; i >= 0; i--)
+    cells.push({ iso: new Date(year, mo - 1, daysInPrev - i).toISOString().slice(0, 10), day: daysInPrev - i, outside: true });
+  for (let d = 1; d <= daysInMo; d++)
+    cells.push({ iso: new Date(year, mo, d).toISOString().slice(0, 10), day: d });
+  for (let d = 1; cells.length < 42; d++)
+    cells.push({ iso: new Date(year, mo + 1, d).toISOString().slice(0, 10), day: d, outside: true });
+
+  const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
   return (
-    <div
-      onClick={openEdit}
-      className="px-2 py-1.5 text-xs cursor-pointer hover:bg-app-s3/50 rounded min-h-[30px] flex items-center text-app-t2"
-    >
-      {formatDisplay(value) ?? <span className="text-app-t3/40">—</span>}
+    <div className="p-2 w-[220px] flex-shrink-0 select-none">
+      <div className="flex items-center justify-between mb-1.5 px-0.5">
+        <button
+          onMouseDown={e => { e.preventDefault(); onMonthChange(new Date(year, mo - 1)); }}
+          className="w-6 h-6 flex items-center justify-center rounded hover:bg-app-s3 text-app-t2 text-sm font-bold"
+        >‹</button>
+        <span className="text-xs font-semibold text-app-t1">{MONTHS[mo]} {year}</span>
+        <button
+          onMouseDown={e => { e.preventDefault(); onMonthChange(new Date(year, mo + 1)); }}
+          className="w-6 h-6 flex items-center justify-center rounded hover:bg-app-s3 text-app-t2 text-sm font-bold"
+        >›</button>
+      </div>
+      <div className="grid grid-cols-7 mb-0.5">
+        {['S','M','T','W','T','F','S'].map((d, i) => (
+          <div key={i} className="text-center text-[9px] text-app-t3 font-semibold py-0.5">{d}</div>
+        ))}
+      </div>
+      <div className="grid grid-cols-7 gap-y-0.5">
+        {cells.map((cell, i) => {
+          const isSel = cell.iso === selectedDate;
+          const isToday = cell.iso === today;
+          return (
+            <button
+              key={i}
+              onMouseDown={e => { e.preventDefault(); onSelect(cell.iso); }}
+              className={[
+                'h-7 rounded-full text-[11px] font-medium transition-colors',
+                cell.outside ? 'text-app-t3/35' : '',
+                isSel ? 'bg-app-ac text-app-ac-tx' : '',
+                isToday && !isSel ? 'text-app-ac ring-1 ring-app-ac/40' : '',
+                !isSel && !cell.outside ? 'hover:bg-app-s3' : '',
+              ].join(' ')}
+            >
+              {cell.day}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function DateClockWheel({ hour24, minute, ampm, mode, onHourSelect, onMinuteSelect, onAmpmChange, onModeChange }: {
+  hour24: number; minute: number; ampm: 'AM' | 'PM'; mode: 'hour' | 'minute';
+  onHourSelect: (h: number) => void; onMinuteSelect: (m: number) => void;
+  onAmpmChange: (ap: 'AM' | 'PM') => void; onModeChange: (m: 'hour' | 'minute') => void;
+}) {
+  const SIZE = 164;
+  const cx = SIZE / 2; const cy = SIZE / 2; const r = 60;
+  const displayHour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+
+  function clockPos(idx: number) {
+    const angle = (idx / 12) * 2 * Math.PI - Math.PI / 2;
+    return { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) };
+  }
+
+  const hourItems = Array.from({ length: 12 }, (_, i) => {
+    const h = i + 1;
+    return { h, pos: clockPos(h % 12), active: h === displayHour12 };
+  });
+  const minuteItems = Array.from({ length: 12 }, (_, i) => {
+    const m = i * 5;
+    return { m, pos: clockPos(i), active: m === minute };
+  });
+
+  const handPos = mode === 'hour' ? clockPos(displayHour12 % 12) : clockPos(minute / 5);
+
+  return (
+    <div className="p-3 flex flex-col items-center w-[180px] select-none">
+      {/* HH:MM AM/PM display */}
+      <div className="flex items-center gap-0.5 mb-2">
+        <button
+          onMouseDown={e => { e.preventDefault(); onModeChange('hour'); }}
+          className={`text-xl font-mono tabular-nums px-1.5 py-0.5 rounded-lg transition-colors ${mode === 'hour' ? 'bg-app-ac text-app-ac-tx' : 'text-app-t1 hover:bg-app-s3'}`}
+        >{String(displayHour12).padStart(2, '0')}</button>
+        <span className="text-app-t3 text-xl font-bold">:</span>
+        <button
+          onMouseDown={e => { e.preventDefault(); onModeChange('minute'); }}
+          className={`text-xl font-mono tabular-nums px-1.5 py-0.5 rounded-lg transition-colors ${mode === 'minute' ? 'bg-app-ac text-app-ac-tx' : 'text-app-t1 hover:bg-app-s3'}`}
+        >{String(minute).padStart(2, '0')}</button>
+        <div className="flex flex-col text-[11px] font-semibold ml-1 gap-0.5">
+          {(['AM', 'PM'] as const).map(ap => (
+            <button key={ap}
+              onMouseDown={e => { e.preventDefault(); onAmpmChange(ap); }}
+              className={`px-1 py-0.5 rounded transition-colors ${ampm === ap ? 'bg-app-ac/15 text-app-ac' : 'text-app-t3 hover:text-app-t2'}`}
+            >{ap}</button>
+          ))}
+        </div>
+      </div>
+
+      {/* Clock face */}
+      <div className="relative" style={{ width: SIZE, height: SIZE }}>
+        <div className="absolute inset-0 rounded-full bg-app-s3" />
+        {/* Hand SVG */}
+        <svg className="absolute inset-0 pointer-events-none" width={SIZE} height={SIZE}>
+          <line x1={cx} y1={cy} x2={handPos.x} y2={handPos.y} strokeWidth={2} strokeLinecap="round" stroke="var(--color-app-ac, currentColor)" />
+          <circle cx={cx} cy={cy} r={3} fill="var(--color-app-ac, currentColor)" />
+          <circle cx={handPos.x} cy={handPos.y} r={10} fill="var(--color-app-ac, currentColor)" opacity="0.25" />
+        </svg>
+        {/* Number buttons */}
+        {(mode === 'hour' ? hourItems : minuteItems).map((item, i) => {
+          const isH = mode === 'hour';
+          const active = item.active;
+          const pos = item.pos;
+          const label = isH ? String((item as typeof hourItems[0]).h) : String((item as typeof minuteItems[0]).m).padStart(2, '0');
+          return (
+            <button
+              key={i}
+              onMouseDown={e => {
+                e.preventDefault();
+                if (isH) {
+                  const h = (item as typeof hourItems[0]).h;
+                  onHourSelect(ampm === 'PM' ? (h === 12 ? 12 : h + 12) : (h === 12 ? 0 : h));
+                } else {
+                  onMinuteSelect((item as typeof minuteItems[0]).m);
+                }
+              }}
+              style={{ position: 'absolute', left: pos.x - 14, top: pos.y - 14, width: 28, height: 28, zIndex: 10 }}
+              className={`flex items-center justify-center rounded-full text-[11px] font-semibold transition-colors
+                ${active ? 'bg-app-ac text-app-ac-tx' : 'text-app-t2 hover:bg-app-s2'}`}
+            >{label}</button>
+          );
+        })}
+      </div>
     </div>
   );
 }

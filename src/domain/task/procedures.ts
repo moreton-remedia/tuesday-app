@@ -297,9 +297,13 @@ async function evaluateTrigger(
     const dateOnly = raw.includes('T') ? raw.slice(0, 10) : raw;
     const today = new Date().toISOString().slice(0, 10);
     let dateResult = false;
-    if (trigger.value === 'today')   dateResult = dateOnly === today;
-    else if (trigger.value === 'past')    dateResult = dateOnly < today;
-    else if (trigger.value === 'future')  dateResult = dateOnly > today;
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const tomorrow  = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    if (trigger.value === 'today')       dateResult = dateOnly === today;
+    else if (trigger.value === 'yesterday') dateResult = dateOnly === yesterday;
+    else if (trigger.value === 'tomorrow')  dateResult = dateOnly === tomorrow;
+    else if (trigger.value === 'past')      dateResult = dateOnly < today;
+    else if (trigger.value === 'future')    dateResult = dateOnly > today;
     if (!dateResult) return false;
     return !(await unlessBlocks());
   }

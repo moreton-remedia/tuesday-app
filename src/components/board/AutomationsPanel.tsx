@@ -445,7 +445,7 @@ function AutomationCard({
                 <>
                   {' is '}
                   <span className="text-app-ac font-medium">
-                    {auto.trigger.value === 'today' ? 'today' : auto.trigger.value === 'past' ? 'past (overdue)' : 'upcoming'}
+                    {auto.trigger.value === 'today' ? 'today' : auto.trigger.value === 'yesterday' ? 'yesterday' : auto.trigger.value === 'tomorrow' ? 'tomorrow' : auto.trigger.value === 'past' ? 'past (overdue)' : 'upcoming'}
                   </span>
                 </>
               ) : (
@@ -1090,9 +1090,11 @@ function ConditionRow({ cond, idx, scope = 'all', showScope = false, onScopeChan
                 value={cond.value}
                 onChange={v => onChange({ value: v })}
                 options={[
-                  { key: 'today',  label: 'today' },
-                  { key: 'past',   label: 'past (overdue)' },
-                  { key: 'future', label: 'upcoming' },
+                  { key: 'yesterday', label: 'yesterday' },
+                  { key: 'today',    label: 'today' },
+                  { key: 'tomorrow', label: 'tomorrow' },
+                  { key: 'past',     label: 'past (overdue)' },
+                  { key: 'future',   label: 'upcoming' },
                 ]}
                 variant="accent"
                 placeholder="when"
