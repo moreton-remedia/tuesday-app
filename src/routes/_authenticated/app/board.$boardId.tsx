@@ -49,6 +49,9 @@ function BoardPage() {
   const deselectItems = useSelectionStore(s => s.deselectItems);
   const [showAutomations, setShowAutomations] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
   // Snapshot of task→groupId from the previous data render, for SSE-triggered move detection
   const prevTaskGroupsRef = useRef<Map<string, string>>(new Map());
 
@@ -92,6 +95,24 @@ function BoardPage() {
       deselectItems(toDeselectTasks, toDeselectSubs);
     }
   }, [data]);
+
+  // Ctrl+F / Cmd+F opens the board find bar; Escape closes it
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+        setTimeout(() => { searchInputRef.current?.focus(); searchInputRef.current?.select(); }, 0);
+      }
+      if (e.key === 'Escape' && document.activeElement === searchInputRef.current) {
+        setSearchQuery('');
+        setSearchOpen(false);
+        searchInputRef.current?.blur();
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // On load (and board switch), check whether any tasks already satisfy an
   // automation's trigger condition and fire pending actions (e.g. create missing
@@ -186,9 +207,18 @@ function BoardPage() {
           </button>
         </div>
 
+        {/* Find bar — floating, themed to match site popovers */}
+        {searchOpen && <BoardFindBar
+          inputRef={searchInputRef}
+          query={searchQuery}
+          matchCount={searchQuery ? data.tasks.filter(t => (t.name ?? '').toLowerCase().includes(searchQuery.toLowerCase())).length : 0}
+          onChange={setSearchQuery}
+          onClose={() => { setSearchQuery(''); setSearchOpen(false); searchInputRef.current?.blur(); }}
+        />}
+
         {/* Groups */}
         <div className="flex-1 overflow-auto p-3 md:p-6 space-y-4">
-          <GroupList data={data} boardId={boardId} />
+          <GroupList data={data} boardId={boardId} searchQuery={searchQuery} />
           <button
             onClick={handleAddGroup}
             className="flex items-center gap-2 text-[13px] text-app-t3 hover:text-app-t2 py-1.5 px-2.5 rounded-lg hover:bg-app-ln-s"
@@ -215,7 +245,7 @@ function BoardPage() {
 
 // ── GroupList — group-level drag-to-reorder ───────────────────────────────────
 
-function GroupList({ data, boardId }: { data: BoardData; boardId: string }) {
+function GroupList({ data, boardId, searchQuery = '' }: { data: BoardData; boardId: string; searchQuery?: string }) {
   const qc = useQueryClient();
   const [localGroups, setLocalGroups] = useState(data.groups);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
@@ -278,11 +308,72 @@ function GroupList({ data, boardId }: { data: BoardData; boardId: string }) {
               allBoardTasks={data.tasks}
               isDragging={dragIdx === i}
               onGroupDragStart={e => handleDragStart(e, i)}
+              searchQuery={searchQuery}
             />
           </div>
         );
       })}
     </>
+  );
+}
+
+// ── BoardFindBar ──────────────────────────────────────────────────────────────
+
+function BoardFindBar({ inputRef, query, matchCount, onChange, onClose }: {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  query: string;
+  matchCount: number;
+  onChange: (q: string) => void;
+  onClose: () => void;
+}) {
+  const hasQuery = query.length > 0;
+  return (
+    <div className="fixed z-50 top-14 right-5 flex items-center gap-0 bg-app-s2 border border-app-ln rounded-xl shadow-xl overflow-hidden"
+      style={{ minWidth: 280 }}
+    >
+      {/* Search icon accent bar */}
+      <div className="flex items-center justify-center w-9 h-9 flex-shrink-0 text-app-t3">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="11" cy="11" r="7.5"/><line x1="21" y1="21" x2="16.3" y2="16.3"/>
+        </svg>
+      </div>
+
+      {/* Input */}
+      <input
+        ref={inputRef}
+        type="text"
+        value={query}
+        onChange={e => onChange(e.target.value)}
+        placeholder="Find tasks…"
+        spellCheck={false}
+        autoComplete="off"
+        className="flex-1 bg-transparent text-sm text-app-t1 outline-none py-2 pr-1 placeholder-app-t3/50"
+      />
+
+      {/* Match count chip */}
+      {hasQuery && (
+        <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-md mr-1.5 tabular-nums flex-shrink-0
+          ${matchCount > 0 ? 'bg-app-ac/15 text-app-ac' : 'bg-app-dg/10 text-app-dg'}`}
+        >
+          {matchCount > 0 ? `${matchCount} match${matchCount !== 1 ? 'es' : ''}` : 'no matches'}
+        </span>
+      )}
+
+      {/* Divider */}
+      <div className="w-px h-5 bg-app-ln flex-shrink-0" />
+
+      {/* Close */}
+      <button
+        onClick={onClose}
+        className="w-9 h-9 flex items-center justify-center text-app-t3 hover:text-app-t1 hover:bg-app-s3 transition-colors flex-shrink-0"
+        aria-label="Close find bar (Esc)"
+        title="Close (Esc)"
+      >
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
   );
 }
 

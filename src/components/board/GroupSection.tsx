@@ -30,11 +30,26 @@ interface GroupSectionProps {
   allBoardTasks?: Task[];
   isDragging?: boolean;
   onGroupDragStart?: (e: React.DragEvent) => void;
+  searchQuery?: string;
 }
 
-export function GroupSection({ group, tasks, subitems = [], columns = [], subitemColumns = [], boardId, allBoardTasks, isDragging, onGroupDragStart }: GroupSectionProps) {
+export function GroupSection({ group, tasks, subitems = [], columns = [], subitemColumns = [], boardId, allBoardTasks, isDragging, onGroupDragStart, searchQuery = '' }: GroupSectionProps) {
   const qc = useQueryClient();
+  // `collapsed` tracks the user's intentional choice — only toggled by handleToggleCollapse.
+  // Board data refreshes (SSE, invalidateQueries) do NOT reset this because useState
+  // only reads its initial value at mount time, not on subsequent re-renders.
   const [collapsed, setCollapsed] = useState(group.collapsed === 1);
+
+  // When a search is active, temporarily show matching tasks from collapsed groups
+  const searchTrimmed = searchQuery.trim().toLowerCase();
+  const matchingTasks = searchTrimmed
+    ? tasks.filter(t => (t.name ?? '').toLowerCase().includes(searchTrimmed))
+    : tasks;
+  const isSearching = searchTrimmed.length > 0;
+  const hasMatches = isSearching && matchingTasks.length > 0;
+  // During search: show task table only if this group has matches; otherwise respect user's collapsed choice
+  const effectiveCollapsed = isSearching ? !hasMatches : collapsed;
+  const displayTasks = isSearching ? matchingTasks : tasks;
   const [pendingFocusId, setPendingFocusId] = useState<string | null>(null);
   const [showColPicker, setShowColPicker] = useState(false);
   const [colPickerRect, setColPickerRect] = useState<DOMRect | null>(null);
@@ -141,7 +156,7 @@ export function GroupSection({ group, tasks, subitems = [], columns = [], subite
           className="text-app-t3 hover:text-app-t1 transition-colors text-[10px] w-4 h-4 flex items-center justify-center flex-shrink-0"
           aria-label={collapsed ? 'Expand group' : 'Collapse group'}
         >
-          {collapsed
+          {effectiveCollapsed
             ? <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 1l4 3-4 3"/></svg>
             : <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M1 2l3 4 3-4"/></svg>
           }
@@ -162,7 +177,10 @@ export function GroupSection({ group, tasks, subitems = [], columns = [], subite
           className="flex-1 text-sm font-semibold text-app-t1 bg-transparent outline-none min-w-0"
         />
         <span className="text-xs text-app-t3 flex-shrink-0">
-          {tasks.length} task{tasks.length !== 1 ? 's' : ''}
+          {isSearching
+            ? <><span className="text-app-ac font-medium">{matchingTasks.length}</span> / {tasks.length} task{tasks.length !== 1 ? 's' : ''}</>
+            : <>{tasks.length} task{tasks.length !== 1 ? 's' : ''}</>
+          }
         </span>
         <button
           onClick={handleDeleteGroup}
@@ -198,10 +216,10 @@ export function GroupSection({ group, tasks, subitems = [], columns = [], subite
       )}
 
       {/* Task table */}
-      {!collapsed && (
+      {!effectiveCollapsed && (
         <GroupTaskTable
           group={group}
-          tasks={tasks}
+          tasks={displayTasks}
           subitems={subitems}
           columns={columns}
           subitemColumns={subitemColumns}
