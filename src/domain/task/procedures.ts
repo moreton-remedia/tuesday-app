@@ -389,11 +389,20 @@ async function runAutomationsForLinksToTask(changedTaskId: string) {
   const allAutos = await database.select()
     .from(automationTable)
     .where(eq(automationTable.enabled, 1));
+
+  // Primary link-changes automations (link column is the trigger itself).
   const linkAutos = allAutos.filter(a => a.trigger.type === 'link-changes');
-  if (!linkAutos.length) return;
+  // Other automations (e.g. text-contains) that have a link column in an extra condition.
+  const extraLinkAutos = allAutos.filter(a =>
+    a.trigger.type !== 'link-changes' &&
+    (a.trigger.extraConditions ?? []).some(c => c.linkedColId !== undefined),
+  );
+
+  if (!linkAutos.length && !extraLinkAutos.length) return;
 
   const boardsToUpdate = new Set<string>();
 
+  // --- link-changes automations ---
   for (const auto of linkAutos) {
     const linkColId = auto.trigger.colId;
     // Find tasks on this automation's board whose link column points to changedTaskId.
@@ -419,6 +428,34 @@ async function runAutomationsForLinksToTask(changedTaskId: string) {
         if (isRevisit && (action.type === 'move-to-group' || action.type === 'copy-to')) continue;
         await executeAction(action, task.id, task.groupId, auto.boardId, fields);
         boardsToUpdate.add(auto.boardId);
+      }
+    }
+  }
+
+  // --- automations with link extra conditions (e.g. text-contains OR link branch) ---
+  for (const auto of extraLinkAutos) {
+    const linkExtras = (auto.trigger.extraConditions ?? []).filter(c => c.linkedColId !== undefined);
+    for (const extra of linkExtras) {
+      const linkColId = extra.colId;
+      const linkingTasks = await database
+        .select({ id: taskTable.id, groupId: taskTable.groupId, fields: taskTable.fields })
+        .from(taskTable)
+        .innerJoin(groupTable, eq(taskTable.groupId, groupTable.id))
+        .where(
+          and(
+            eq(groupTable.boardId, auto.boardId),
+            sql`${taskTable.fields} ->> ${linkColId} = ${changedTaskId}`,
+          ),
+        );
+      for (const task of linkingTasks) {
+        const fields = (task.fields as Record<string, string>) ?? {};
+        const isRevisit = Object.values(fields).includes('__revisit__');
+        if (!(await evaluateTrigger(auto.trigger, fields))) continue;
+        for (const action of auto.actions) {
+          if (isRevisit && (action.type === 'move-to-group' || action.type === 'copy-to')) continue;
+          await executeAction(action, task.id, task.groupId, auto.boardId, fields);
+          boardsToUpdate.add(auto.boardId);
+        }
       }
     }
   }
@@ -454,7 +491,18 @@ async function runTaskAutomations(
         type === 'dropdown-changes-to' ||
         type === 'text-contains'
       ) {
-        if ((prevFields[colId] ?? '') === (fields[colId] ?? '')) continue;
+        if ((prevFields[colId] ?? '') === (fields[colId] ?? '')) {
+          // For text-contains: also allow evaluation when an OR extra condition's
+          // column changed (e.g. a link column was just set or swapped).
+          if (type === 'text-contains') {
+            const anyOrColChanged = (auto.trigger.extraConditions ?? [])
+              .filter(c => c.connector === 'or')
+              .some(c => (prevFields[c.colId] ?? '') !== (fields[c.colId] ?? ''));
+            if (!anyOrColChanged) continue;
+          } else {
+            continue;
+          }
+        }
       }
     }
     if (!(await evaluateTrigger(auto.trigger, fields))) continue;
