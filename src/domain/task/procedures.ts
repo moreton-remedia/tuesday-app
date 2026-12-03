@@ -292,14 +292,21 @@ async function evaluateTrigger(
 
   if (trigger.type === 'date-is') {
     const raw = fields[trigger.colId];
+    // Use local date components (not UTC) so comparisons match the local dates
+    // stored by the client, which also uses local date components via localDateISO.
+    const localISO = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const now = new Date();
+    const today = localISO(now);
+    const yd = new Date(now); yd.setDate(now.getDate() - 1);
+    const yesterday = localISO(yd);
+    const tm = new Date(now); tm.setDate(now.getDate() + 1);
+    const tomorrow = localISO(tm);
     if (!raw) return false;
-    // Compare date portion only (strip optional time component)
-    const dateOnly = raw.includes('T') ? raw.slice(0, 10) : raw;
-    const today = new Date().toISOString().slice(0, 10);
+    // For UTC datetimes (e.g. "2026-12-01T23:30Z"), extract the LOCAL date so a
+    // task set to midnight France shows as "2026-12-02", not "2026-12-01".
+    const dateOnly = raw.includes('T') ? localISO(new Date(raw)) : raw;
     let dateResult = false;
-    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-    const tomorrow  = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-    if (trigger.value === 'today')       dateResult = dateOnly === today;
+    if (trigger.value === 'today')          dateResult = dateOnly === today;
     else if (trigger.value === 'yesterday') dateResult = dateOnly === yesterday;
     else if (trigger.value === 'tomorrow')  dateResult = dateOnly === tomorrow;
     else if (trigger.value === 'past')      dateResult = dateOnly < today;
@@ -310,24 +317,19 @@ async function evaluateTrigger(
 
   if (trigger.type === 'link-changes') {
     const linkedTaskId = fields[trigger.colId];
-    console.log('[link-changes] colId=%s linkedTaskId=%s linkedColId=%s linkedOp=%s linkedValue=%s', trigger.colId, linkedTaskId, trigger.linkedColId, trigger.linkedOp, trigger.linkedValue);
     if (!linkedTaskId || !trigger.linkedColId) {
-      console.log('[link-changes] early-false: missing linkedTaskId or linkedColId');
       return false;
     }
     const [linkedTask] = await database.select({ fields: taskTable.fields })
       .from(taskTable).where(eq(taskTable.id, linkedTaskId));
     if (!linkedTask) {
-      console.log('[link-changes] early-false: linked task %s not found', linkedTaskId);
       return false;
     }
     const linkedFields = (linkedTask.fields as Record<string, string> | null) ?? {};
     const fieldVal = linkedFields[trigger.linkedColId] ?? '';
-    console.log('[link-changes] fieldVal=%s (linkedColId=%s, all linked fields=%j)', fieldVal, trigger.linkedColId, linkedFields);
     const linkResult = trigger.linkedOp === 'contains'
       ? fieldVal.toLowerCase().includes((trigger.linkedValue ?? '').toLowerCase())
       : fieldVal === (trigger.linkedValue ?? '');
-    console.log('[link-changes] linkResult=%s', linkResult);
     if (!linkResult) return false;
     return !(await unlessBlocks());
   }
@@ -421,8 +423,6 @@ async function runAutomationsForLinksToTask(changedTaskId: string) {
           sql`${taskTable.fields} ->> ${linkColId} = ${changedTaskId}`,
         ),
       );
-
-    console.log('[runAutomationsForLinksToTask] changedTaskId=%s autoId=%s boardId=%s linkColId=%s linkingTaskCount=%d', changedTaskId, auto.id, auto.boardId, linkColId, linkingTasks.length);
 
     for (const task of linkingTasks) {
       const fields = (task.fields as Record<string, string>) ?? {};
@@ -853,3 +853,29 @@ export const checkBoardAutomations = workspaceScoped
     runBoardAutomations(input.boardId).catch(() => {});
     return { success: true };
   });
+
+// ── Server-side background date-automation scanner ────────────────────────────
+// Runs every 5 minutes regardless of whether any browser has the board open.
+// Only scans boards that have at least one enabled date-is automation.
+
+async function scanAllDateAutomations() {
+  try {
+    const rows = await database
+      .selectDistinct({ boardId: automationTable.boardId })
+      .from(automationTable)
+      .where(and(
+        eq(automationTable.enabled, 1),
+        sql`${automationTable.trigger}->>'type' = 'date-is'`,
+      ));
+    for (const { boardId } of rows) {
+      runBoardAutomations(boardId).catch(() => {});
+    }
+  } catch (err) {
+    console.error('[background-scan] error:', err);
+  }
+}
+
+// Use unref() so this timer doesn't prevent the process from exiting cleanly.
+setInterval(scanAllDateAutomations, 5 * 60 * 1000).unref();
+// Also run once shortly after startup so tasks are caught up immediately.
+setTimeout(scanAllDateAutomations, 10_000).unref();
