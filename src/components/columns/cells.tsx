@@ -176,10 +176,13 @@ function DropdownCell({
 
 // ── Date picker helpers ───────────────────────────────────────────────────────
 
-function todayISO() { return new Date().toISOString().slice(0, 10); }
+function localDateISO(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function todayISO() { return localDateISO(); }
 function offsetISO(days: number) {
   const d = new Date(); d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return localDateISO(d);
 }
 
 function parseTypedDate(text: string): string | null {
@@ -202,8 +205,7 @@ function parseTypedDate(text: string): string | null {
     const dy = parseInt(slashMatch[2]!);
     const rawY = slashMatch[3];
     const yr = rawY ? (rawY.length === 2 ? 2000 + parseInt(rawY) : parseInt(rawY)) : new Date().getFullYear();
-    const d = new Date(yr, mo, dy);
-    return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+    return isNaN(new Date(yr, mo, dy).getTime()) ? null : localDateISO(new Date(yr, mo, dy));
   }
 
   // "Dec 25", "25 December", "December 25 2024", etc.
@@ -221,8 +223,7 @@ function parseTypedDate(text: string): string | null {
     else if (/^\d{1,2}$/.test(p)) { const n = parseInt(p); if (n >= 1 && n <= 31) dy = n; }
   }
   if (mo !== null && dy !== null) {
-    const d = new Date(yr, mo, dy);
-    return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+    return isNaN(new Date(yr, mo, dy).getTime()) ? null : localDateISO(new Date(yr, mo, dy));
   }
   return null;
 }
@@ -302,7 +303,6 @@ function DatePickerPopup({ anchorRect, value, onChange, onClose }: {
     setSelDate(iso);
     setCalMonth(new Date(iso + 'T12:00:00'));
     setText(isoToDisplay(iso));
-    onChange(buildValue(iso, hasTime, hour24, minute));
   }
 
   function handleTextChange(t: string) {
@@ -319,12 +319,10 @@ function DatePickerPopup({ anchorRect, value, onChange, onClose }: {
     setHour24(h24);
     setAmpm(h24 >= 12 ? 'PM' : 'AM');
     setClockMode('minute');
-    onChange(buildValue(selDate, hasTime, h24, minute));
   }
 
   function handleMinuteSelect(m: number) {
     setMinute(m);
-    onChange(buildValue(selDate, hasTime, hour24, m));
   }
 
   function handleAmpmChange(ap: 'AM' | 'PM') {
@@ -332,14 +330,12 @@ function DatePickerPopup({ anchorRect, value, onChange, onClose }: {
     const h12 = hour24 % 12;
     const newH = ap === 'PM' ? (h12 === 0 ? 12 : h12 + 12) : (h12 === 0 ? 0 : h12);
     setHour24(newH);
-    onChange(buildValue(selDate, hasTime, newH, minute));
   }
 
   function toggleTime() {
     const next = !hasTime;
     setHasTime(next);
     if (next) setClockMode('hour');
-    onChange(buildValue(selDate, next, hour24, minute));
   }
 
   const popupWidth = hasTime ? 416 : 236;
@@ -408,7 +404,7 @@ function DatePickerPopup({ anchorRect, value, onChange, onClose }: {
               Clear
             </button>
             <button
-              onMouseDown={e => { e.preventDefault(); onClose(); }}
+              onMouseDown={e => { e.preventDefault(); onChange(buildValue(selDate, hasTime, hour24, minute)); onClose(); }}
               className="px-2.5 py-1 text-xs text-app-ac-tx bg-app-ac hover:bg-app-ac/90 rounded-lg transition-colors"
             >
               Done
@@ -436,11 +432,11 @@ function DateMiniCalendar({ selectedDate, onSelect, month, onMonthChange }: {
 
   const cells: { iso: string; day: number; outside?: boolean }[] = [];
   for (let i = firstDow - 1; i >= 0; i--)
-    cells.push({ iso: new Date(year, mo - 1, daysInPrev - i).toISOString().slice(0, 10), day: daysInPrev - i, outside: true });
+    cells.push({ iso: localDateISO(new Date(year, mo - 1, daysInPrev - i)), day: daysInPrev - i, outside: true });
   for (let d = 1; d <= daysInMo; d++)
-    cells.push({ iso: new Date(year, mo, d).toISOString().slice(0, 10), day: d });
+    cells.push({ iso: localDateISO(new Date(year, mo, d)), day: d });
   for (let d = 1; cells.length < 42; d++)
-    cells.push({ iso: new Date(year, mo + 1, d).toISOString().slice(0, 10), day: d, outside: true });
+    cells.push({ iso: localDateISO(new Date(year, mo + 1, d)), day: d, outside: true });
 
   const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
