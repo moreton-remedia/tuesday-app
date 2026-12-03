@@ -595,7 +595,7 @@ async function runSubitemTriggeredAutomations(
 // Per-board cooldown: prevents concurrent page-load scans from running
 // automations twice when multiple users open the same board simultaneously.
 const automationScanCooldown = new Map<string, number>();
-const SCAN_COOLDOWN_MS = 10_000; // 10 seconds
+const SCAN_COOLDOWN_MS = 55_000; // 55 seconds — just under the 60s client interval
 
 /**
  * Scan every task in a board and run any automation whose trigger condition

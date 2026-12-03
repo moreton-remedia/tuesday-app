@@ -117,8 +117,14 @@ function BoardPage() {
   // On load (and board switch), check whether any tasks already satisfy an
   // automation's trigger condition and fire pending actions (e.g. create missing
   // subitems, copy items that were added while the app was closed).
+  // Also re-scan every 60 seconds so date-based automations fire when the date
+  // changes at midnight without requiring a page reload.
   useEffect(() => {
     orpcClient.task.checkBoardAutomations({ boardId }).catch(() => {});
+    const interval = setInterval(() => {
+      orpcClient.task.checkBoardAutomations({ boardId }).catch(() => {});
+    }, 60_000);
+    return () => clearInterval(interval);
   }, [boardId]);
 
   // Real-time sync via SSE
