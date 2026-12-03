@@ -279,24 +279,34 @@ function DatePickerPopup({ anchorRect, value, onChange, onClose }: {
   onChange: (v: string) => void;
   onClose: () => void;
 }) {
-  const initDate = value.includes('T') ? value.slice(0, 10) : value;
-  const initTime = value.includes('T') ? value.slice(11, 16) : '';
+  // Parse existing value: use Date object so UTC 'Z' strings are correctly
+  // converted to the viewer's local time (e.g. "T14:00Z" → 15:00 in UTC+1).
+  const initParsed = (() => {
+    if (!value || !value.includes('T')) return { date: value ?? '', h24: 9, min: 0 };
+    const d = new Date(value);
+    if (isNaN(d.getTime())) return { date: value.slice(0, 10), h24: 9, min: 0 };
+    return { date: localDateISO(d), h24: d.getHours(), min: Math.round(d.getMinutes() / 5) * 5 };
+  })();
+  const initDate = initParsed.date;
 
   const [selDate, setSelDate] = useState(initDate);
-  const [hasTime, setHasTime] = useState(!!initTime);
+  const [hasTime, setHasTime] = useState(value.includes('T'));
   const [calMonth, setCalMonth] = useState(() =>
     initDate ? new Date(initDate + 'T12:00:00') : new Date(),
   );
-  const [hour24, setHour24] = useState(() => initTime ? parseInt(initTime.slice(0, 2)) : 9);
-  const [minute, setMinute] = useState(() => initTime ? Math.round(parseInt(initTime.slice(3, 5)) / 5) * 5 : 0);
-  const [ampm, setAmpm] = useState<'AM' | 'PM'>(() => (initTime ? parseInt(initTime.slice(0, 2)) : 9) >= 12 ? 'PM' : 'AM');
+  const [hour24, setHour24] = useState(initParsed.h24);
+  const [minute, setMinute] = useState(initParsed.min);
+  const [ampm, setAmpm] = useState<'AM' | 'PM'>(() => initParsed.h24 >= 12 ? 'PM' : 'AM');
   const [clockMode, setClockMode] = useState<'hour' | 'minute'>('hour');
   const [text, setText] = useState(() => isoToDisplay(initDate));
 
   function buildValue(date: string, withTime: boolean, h24: number, min: number): string {
     if (!date) return '';
     if (!withTime) return date;
-    return `${date}T${String(h24).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+    // Build a local Date from the picked components and store as UTC ISO with 'Z',
+    // so the same point in time displays correctly in any timezone.
+    const [y, mo, d] = date.split('-').map(Number);
+    return new Date(y, mo - 1, d, h24, min, 0).toISOString().slice(0, 16) + 'Z';
   }
 
   function selectDate(iso: string) {
